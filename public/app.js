@@ -82,36 +82,38 @@ function loadYouTube() {
   });
 }
 
-// Each clip gets a slot with its own player. Slots marked preload are kept, so they start at once.
-const kept = new Map();
+// Players start while the map is open and then never stop, so a clip opens at once: one player is shared
+// by all clips, plus one for each clip marked preload.
+// YouTube shows a pause icon on the crosshair for about 3 seconds after most starts and jumps, and has no
+// setting to turn it off. #dot covers it until it is gone.
+const slots = new Map();
+const ICON_MS = 4000;
+const slotKey = (s) => (s.preload ? s.youtube : "shared");
 
 function dropSlot(slot) {
-  clearInterval(slot.hold);
   slot.player.destroy();
   slot.box.remove();
-  kept.delete(slot.id);
+  slots.delete(slot.key);
 }
 
 function stopYouTube() {
-  clearInterval(ytTimer);
-  const slot = yt;
+  if (yt) yt.box.className = "idle";
   yt = null;
   $("credit").hidden = true;
-  $("stage").classList.remove("blocked");
-  if (!slot) return;
-  if (!slot.keep) return dropSlot(slot);
-  slot.box.className = "idle";
-  if (slot.ready) slot.player.pauseVideo();
+  $("stage").classList.remove("blocked", "dotted");
 }
 
 function getSlot(s) {
-  if (kept.has(s.youtube)) return kept.get(s.youtube);
-  const slot = { id: s.youtube, keep: s.preload, ready: false, failed: false, blocked: false, box: document.createElement("div") };
+  const key = slotKey(s);
+  if (slots.has(key)) return slots.get(key);
+  // icon: when YouTube's icon is gone. loading: not at the right moment yet.
+  const slot = { key, id: s.youtube, ready: false, failed: false, blocked: false, icon: 0, loading: true, box: document.createElement("div") };
   const target = document.createElement("div");
   slot.box.append(target);
   slot.box.className = "idle";
+  slot.box.style.setProperty("--shape", s.wide ? 16 / 9 : 9 / 16);
   $("yt").append(slot.box);
-  if (slot.keep) kept.set(slot.id, slot);
+  slots.set(key, slot);
   slot.player = new YT.Player(target, {
     width: "100%", height: "100%", videoId: s.youtube,
     playerVars: { autoplay: 1, controls: 0, mute: 1, playsinline: 1, rel: 0, start: Math.floor(s.steps?.stand[0] || 0) },
@@ -119,46 +121,81 @@ function getSlot(s) {
       onReady: () => {
         slot.ready = true;
         slot.player.mute();
-        if (yt === slot) startSlot(slot);
+        if (yt === slot) showSlot(slot);
       },
       onStateChange: (e) => {
-        if (yt !== slot) {
-          // Loading in the background: YouTube starts blurry, so let it play until it turns sharp, then hold it.
-          if (e.data === YT.PlayerState.PLAYING) holdWhenSharp(slot);
-          return;
-        }
-        if (e.data === YT.PlayerState.ENDED) playPart();
+        if (e.data === YT.PlayerState.PAUSED) setTimeout(resume, 150);
+        if (e.data === YT.PlayerState.ENDED) yt === slot ? playPart() : slot.player.seekTo(0, true);
         if (e.data === YT.PlayerState.PLAYING) {
-          $("status").textContent = "";
-          block(slot, false);
+          slot.icon = Date.now() + ICON_MS;
+          if (slot.blocked) block(slot, false);
+          if (yt === slot) slot.player.setPlaybackRate(speed());
           slot.player.unloadModule?.("captions"); // captions cover the spot you need to see
         }
-        if (e.data === YT.PlayerState.PAUSED) setTimeout(resume, 150);
       },
       onAutoplayBlocked: () => block(slot, true),
       onError: () => {
         if (yt !== slot) return dropSlot(slot);
-        clearInterval(ytTimer);
-        slot.box.className = "idle";
-        slot.keep = false; // try again from scratch next time
         slot.failed = true;
+        slot.id = null; // load it again next time
+        slot.box.className = "covered";
         $("status").textContent = "This video can't play here. Open it with the YouTube button at the top.";
       },
     },
   });
+  ytTimer ||= setInterval(() => slots.forEach(tick), 100);
   return slot;
 }
 
-// There is no play button, so a clip that stops must start again by itself. It stops when the phone
-// is locked, or when another clip loads: YouTube only runs one player at a time.
+function tick(slot) {
+  if (!slot.ready || slot.failed) return;
+  const p = slot.player, now = p.getCurrentTime(), playing = p.getPlayerState() === YT.PlayerState.PLAYING;
+  if (yt !== slot) {
+    // Out of sight: repeat the first step, so it is loaded when the clip opens. Slowly, once YouTube has
+    // moved past its blurry start.
+    const [start, end] = SMOKES.find((s) => s.youtube === slot.id)?.steps?.stand || [0, p.getDuration() - 1.5];
+    if (playing && (now < start - 0.5 || now > end) && Date.now() - (slot.jumped || 0) > 2000) {
+      slot.jumped = Date.now();
+      p.seekTo(start, true);
+    }
+    if (playing && p.getPlaybackRate() !== 0.25 && /^hd/.test(p.getPlaybackQuality())) p.setPlaybackRate(0.25);
+    return;
+  }
+  const [start, end] = part();
+  // YouTube sometimes drops the first jump and plays from 0, so check for being too early as well.
+  const early = playing && now < start - 0.5;
+  if ((early || (end && now >= end)) && Date.now() - (slot.jumped || 0) > 700) {
+    slot.jumped = Date.now();
+    jump(slot, start);
+  }
+  if (playing && !early && p.getVideoData().video_id === slot.id && (!end || now < end)) slot.loading = false;
+  const wait = !slot.blocked && slot.loading;
+  if (!wait && slot.box.className === "covered" && !slot.blocked) $("status").textContent = "";
+  slot.box.className = wait ? "covered" : "";
+  $("stage").classList.toggle("dotted", !wait && !slot.blocked && Date.now() < slot.icon);
+}
+
+function jump(slot, to) {
+  slot.player.seekTo(to, true);
+  slot.icon = Date.now() + ICON_MS;
+}
+
+// There is no play button, so a clip that stops must start again by itself, for example after the phone was locked.
 function resume() {
-  if (yt?.ready && !document.hidden && yt.player.getPlayerState() === YT.PlayerState.PAUSED) yt.player.playVideo();
+  if (document.hidden) return;
+  for (const slot of current ? [yt] : slots.values()) {
+    // A clip opened just before the phone was locked is not paused: it never started.
+    if (slot?.ready && ![YT.PlayerState.PLAYING, YT.PlayerState.BUFFERING].includes(slot.player.getPlayerState())) slot.player.playVideo();
+  }
   if (current && !current.youtube && video.paused) video.play().catch(() => {});
 }
 
 function preload() {
-  if (current) return; // it would stop the clip on screen
-  loadYouTube().then(() => { if (!current) SMOKES.filter((s) => s.preload).forEach(getSlot); }).catch(() => {});
+  resume();
+  loadYouTube().then(() => {
+    if (current) return; // starting another player could stop the clip on screen
+    SMOKES.filter((s) => s.youtube).forEach(getSlot);
+  }).catch(() => {});
 }
 
 // Some phones only start a video when you tap the video itself (iPhone Low Power Mode, for example).
@@ -167,34 +204,18 @@ function block(slot, on) {
   slot.blocked = on;
   if (yt !== slot) return;
   $("stage").classList.toggle("blocked", on);
-  if (on) $("status").textContent = "Tap here to play";
+  $("status").textContent = on ? "Tap here to play" : "";
 }
 
-function holdWhenSharp(slot) {
-  clearInterval(slot.hold);
-  const since = Date.now();
-  slot.hold = setInterval(() => {
-    const sharp = /^hd/.test(slot.player.getPlaybackQuality?.()) || Date.now() - since > 12000;
-    if (yt !== slot && !sharp) return;
-    clearInterval(slot.hold);
-    if (yt !== slot) slot.player.pauseVideo();
-  }, 200);
-}
-
-function startSlot(slot) {
-  let jumped = 0;
+function showSlot(slot) {
+  slot.loading = true;
   if (slot.blocked) block(slot, true);
-  playPart();
-  clearInterval(ytTimer);
-  ytTimer = setInterval(() => {
-    const [start, end] = part(), now = slot.player.getCurrentTime();
-    // YouTube sometimes drops the first jump and plays from 0, so check for being too early as well.
-    const early = now < start - 0.5 && slot.player.getPlayerState() === YT.PlayerState.PLAYING;
-    if ((early || (end && now >= end)) && Date.now() - jumped > 700) {
-      jumped = Date.now();
-      slot.player.seekTo(start, true);
-    }
-  }, 100);
+  if (slot.id === current.youtube) return playPart();
+  slot.id = current.youtube;
+  slot.failed = false;
+  slot.box.style.setProperty("--shape", current.wide ? 16 / 9 : 9 / 16);
+  slot.player.loadVideoById({ videoId: slot.id, startSeconds: part()[0] });
+  slot.player.setPlaybackRate(speed());
 }
 
 async function playYouTube(s) {
@@ -206,8 +227,8 @@ async function playYouTube(s) {
   }
   if (current !== s || yt) return;
   yt = getSlot(s);
-  yt.box.className = "";
-  if (yt.ready) startSlot(yt);
+  yt.box.className = "covered";
+  if (yt.ready) showSlot(yt);
 }
 
 // --- Steps: stand, aim, throw, lands. Each one loops its own part of the clip ---
@@ -223,23 +244,22 @@ const ZOOM = {
 };
 
 const part = () => current.steps?.[step] || [0, current.end];
-// Stand and aim run at quarter speed so they look like a still picture. A real pause would put
-// YouTube's play button on the crosshair. Short throws run that slowly too, so the icon
-// YouTube shows on every repeat has time to fade.
-const speed = () => {
-  if (!current.steps || step === "land") return 1;
-  const [start, end] = part();
-  return step !== "throw" || end - start < 3.5 ? 0.25 : 0.5;
-};
+// The 0.5x button slows every step and every smoke until you tap it again.
+const speed = () => ($("slow").getAttribute("aria-pressed") === "true" ? 0.5 : 1);
+
+function setSpeed() {
+  if (!current.youtube) video.defaultPlaybackRate = video.playbackRate = speed();
+  else if (yt?.ready) yt.player.setPlaybackRate(speed());
+}
 
 function playPart() {
   if (current.youtube) {
     if (!yt?.ready) return;
-    yt.player.setPlaybackRate(speed());
-    yt.player.seekTo(part()[0], true);
+    setSpeed();
+    jump(yt, part()[0]);
     yt.player.playVideo();
   } else {
-    video.defaultPlaybackRate = video.playbackRate = speed();
+    setSpeed();
     video.currentTime = part()[0];
     video.play().catch(() => {});
   }
@@ -295,8 +315,7 @@ function renderSmoke() {
 
 function renderStep() {
   const s = current;
-  $("yt").style.setProperty("--zoom", ZOOM[s.wide ? "wide" : "tall"][step]);
-  $("yt").style.setProperty("--shape", s.wide ? 16 / 9 : 9 / 16);
+  for (const el of [$("yt"), video]) el.style.setProperty("--zoom", ZOOM[s.wide ? "wide" : "tall"][step]);
   player.dataset.step = s.steps ? step : "";
   if (!s.steps) return;
   [...$("steps").children].forEach((b, i) => b.setAttribute("aria-pressed", Object.keys(STEPS)[i] === step));
@@ -358,8 +377,9 @@ video.onerror = () => {
 };
 video.ontimeupdate = () => {
   if (!current || current.youtube) return;
-  const [start, end] = part();
-  if (end && video.currentTime >= end) video.currentTime = start;
+  // At the end of the file the video repeats from 0, so check for being too early as well.
+  const [start, end] = part(), now = video.currentTime;
+  if ((end && now >= end) || now < start - 0.3) video.currentTime = start;
 };
 
 // Tap the right side for the next step and the left side to go back, or swipe.
@@ -382,6 +402,10 @@ player.onkeydown = (e) => {
   if (e.key === "ArrowLeft") move(-1);
 };
 $("close").onclick = close;
+$("slow").onclick = () => {
+  $("slow").setAttribute("aria-pressed", speed() === 1);
+  setSpeed();
+};
 player.oncancel = (e) => { e.preventDefault(); close(); };
 addEventListener("hashchange", sync);
 document.addEventListener("visibilitychange", resume);

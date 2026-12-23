@@ -44,21 +44,25 @@ dialog:not([open]) { position: fixed; inset: 0; visibility: hidden; }
 #stage > * { grid-area: 1 / 1; }
 /* The scaled video would otherwise cover the ring, the tap layer and the messages. */
 #stage { isolation: isolate; }
-#ring, #touch, #status { position: relative; z-index: 1; }
-dialog header { grid-area: 1 / 1; z-index: 1; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 10px 28px 16px; background: linear-gradient(rgb(11 25 24 / .88), rgb(11 25 24 / .6) 60%, transparent); pointer-events: none; }
+#ring, #dot, #touch, #status { position: relative; z-index: 1; }
+dialog header { grid-area: 1 / 1; z-index: 1; display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 10px 28px 16px; background: linear-gradient(rgb(11 25 24 / .88), rgb(11 25 24 / .6) 60%, transparent); pointer-events: none; }
 dialog header :is(a, button) { pointer-events: auto; }
 h2 { font-size: 1.5rem; line-height: 1.15; }
 #clip-from { color: var(--ink); }
 .icon { display: grid; place-items: center; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 10px; color: var(--ink); background: rgb(33 65 63 / .85); }
 .icon:hover { background: var(--press); }
 .icon svg { display: block; width: 26px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.icon[aria-pressed=true] { background: var(--sun); color: var(--ground); }
 .icon .solid { fill: currentColor; stroke-width: 1; }
-video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-#yt { --zoom: 1; --shape: calc(9 / 16); width: 100%; height: 100%; min-height: 0; overflow: hidden; container-type: size; display: grid; place-content: center; }
-/* Drawn 3x too big, then scaled down: YouTube's icons have a fixed size, so this shrinks them off the crosshair. */
+/* Your own clips fill the frame and zoom in around the crosshair, like the YouTube ones. */
+#stage { overflow: hidden; }
+video { width: 100%; height: 100%; min-height: 0; object-fit: cover; transform: scale(var(--zoom, 1)); }
+#yt { --zoom: 1; width: 100%; height: 100%; min-height: 0; overflow: hidden; container-type: size; display: grid; place-content: center; place-items: center; }
+/* Drawn 3x too big, then scaled down: YouTube's own buttons have a fixed size, so if one does show, it is tiny. */
 #yt { pointer-events: none; }
 #yt > div { grid-area: 1 / 1; pointer-events: auto; }
-#yt > .idle { visibility: hidden; pointer-events: none; }
+#yt > .idle { --zoom: 1; visibility: hidden; pointer-events: none; }
+#yt > .covered { opacity: 0; }
 #yt iframe { display: block; border: 0; width: calc(max(100cqw, 100cqh * var(--shape)) * var(--zoom) * 3); height: auto; aspect-ratio: var(--shape); transform: scale(calc(1 / 3)); }
 [hidden] { display: none !important; }
 
@@ -70,6 +74,10 @@ video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 #stage:has(#status:not(:empty)) #ring { visibility: hidden; }
 @keyframes aim { from { transform: scale(1.9); } }
 @media (prefers-reduced-motion: reduce) { [data-step=aim] #ring { animation: none; } }
+
+/* Sits on top of YouTube's pause icon until that is gone, then fades to show the real crosshair. */
+#dot { width: 22px; height: 22px; border-radius: 50%; background: var(--sun); border: 3px solid rgb(11 25 24 / .85); opacity: 0; transition: opacity .3s; pointer-events: none; }
+.dotted #dot { opacity: 1; transition: none; }
 
 #touch { width: 100%; height: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; cursor: pointer; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
 .blocked #touch { pointer-events: none; }
