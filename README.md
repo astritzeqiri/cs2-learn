@@ -36,3 +36,5 @@ Your own recording looks sharper than YouTube, and has no logos or icons on it. 
 3. In `public/smokes.js`, find the smoke with that id. Remove `youtube` and `preload`, add `wide: true` for a normal sideways recording, and change the times in `steps`. Second 0 is now the start of your clip.
 
 Clips stay on your computer: git ignores them.
+
+On a Windows PC, a script can do the throwing, filming and cutting for you. See [capture/PC-GUIDE.md](capture/PC-GUIDE.md).

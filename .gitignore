@@ -2,3 +2,5 @@
 node_modules/
 public/clips/*
 !public/clips/.gitkeep
+capture/raw/
+capture/backup/
