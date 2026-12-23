@@ -1,6 +1,6 @@
 # Film the smokes on the Windows PC
 
-This replaces the YouTube clips with your own. You save three positions for each smoke. The script then does the throw, films it, makes the clip and works out the step times.
+This replaces the YouTube clips with your own, and adds 19 new smokes thrown straight from the T spawns. You save three positions for each YouTube smoke; the spawn smokes only need a landing view. The script then does the throw, films it, makes the clip and works out the step times.
 
 **None of this has run on Windows or in CS2 yet.** It was tested on a Mac with a stand-in for the game. Start with Window from T spawn only, and check it before doing the rest.
 
@@ -87,7 +87,29 @@ node capture/pc.mjs use window
 node server.mjs
 ```
 
-Open the smoke in the app and look at all four steps. When Window is right, do the others with `record all`, then `use` with the ids you want.
+Open the smoke in the app and look at all four steps. When Window is right, do the others with `record all`, then `use` with the ids you want. `record all` films every smoke that is ready and has no clip yet.
+
+### The T spawn smokes
+
+These come with their positions, so you don't line them up. They only need the landing view (F8) of the matching app smoke:
+
+| Save the landing view of | Then you can film |
+| --- | --- |
+| `window` | `window-spawn-1` to `window-spawn-10` |
+| `connector` | `connector-spawn-1` to `connector-spawn-4` |
+| `stairs` | `stairs-spawn-2` to `stairs-spawn-6` |
+
+The Window ones are run throws: W and Space together. Connector from spawn 1 uses S instead of W. The rest are normal jump throws.
+
+`node capture/pc.mjs sources` lists the web page each lineup comes from. Open it to see where the crosshair goes, and compare it with your clip. The app shows the same link once a smoke is added. If you save your own aim with F7, the link goes away.
+
+Try one first:
+
+```powershell
+node capture/pc.mjs record window-spawn-3
+```
+
+If a smoke misses, press F9 until the chat shows it. That also puts you on the spot. Fix the aim, press F7, run `spots` and film it again. `use` adds the smoke to the app.
 
 ## 5. Put your keys back
 
@@ -107,6 +129,8 @@ Not confirmed yet, so check these with Window before anything else:
 | `cl_draw_only_deathnotices 1` hides the HUD but keeps the crosshair | Find another way, or leave the HUD on |
 | The simulated keys and clicks reach CS2 | Let the user throw. Film with `ffmpeg` or OBS and cut with `make-clip.mjs` |
 | The jump throw lands in the same place every time | Change the 30 ms wait in `jumpthrow` in `driver.ps1` |
+| The run throws (`jumpthrow W`) go the right distance | Change the 20 ms wait after W in `driver.ps1` |
+| The spawn positions and angles in `spawns.mjs` still land right | Try them in the game. Compare with the page from `sources`. Other sites use slightly different angles for Window 3 and 4, so save a better aim with F7 if needed |
 | The step times match the picture | Adjust the margins at the end of `film` |
 
 Also:
@@ -114,4 +138,6 @@ Also:
 - `SCREEN=1` films the second monitor. `CS2_DIR` and `STEAM_DIR` set the folders by hand.
 - Git ignores the clips. If a smoke is switched over but its clip isn't on another computer, the app has nothing to play there. Look at the total size and ask the user whether to add the clips to git before pushing a changed `smokes.js`.
 - Commit `capture/spots.json`, so the positions are not lost.
+- `use` gives a new spawn smoke a general aim text. After watching the clip, write what the crosshair is on instead.
+- Nadehub also lists Top Mid, Window pixel and Bench smokes from the spawns. They are not in `spawns.mjs`, because the app has no place for them on the map yet.
 - Some notes in `smokes.js` say the keys were only read from a clip. Remove the note once the throw is confirmed in the game.

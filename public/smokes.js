@@ -4,8 +4,9 @@
 //   All in pixels of mirage.png (1024 x 1024).
 // wide: true for a normal sideways video. Leave it out for a vertical one (YouTube Shorts).
 // preload: true loads the clip as soon as the app opens. Only for videos YouTube is slow to start.
-// jump: true = jump throw, false = plain left click.
+// jump: true = jump throw, false = plain left click. run: "W" = press W together with the jump.
 // steps: [start second, end second, what to do]. Each step loops just that part of the video.
+// source: ["Name", "link"] = the page the lineup comes from. Only for your own clips.
 // note: shown on the Throw step when something still needs checking in the game.
 // end: where to stop a clip that has no steps. labelBelow: puts the name under the marker.
 // Two entries with the same name share one marker; the first one opens.

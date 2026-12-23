@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { SPAWN_SMOKES } from "./spawns.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), project = dirname(here);
 const SPOTS = join(here, "spots.json"), RAW = join(here, "raw"), BACKUP = join(here, "backup"), SMOKES_JS = join(project, "public", "smokes.js");
@@ -15,9 +16,14 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const stop = (message) => { throw new Error(message); };
 const readSmokes = (text = readFileSync(SMOKES_JS, "utf8")) => new Function(`${text}\nreturn SMOKES;`)();
 const rank = (s) => (ORDER.indexOf(s.id) + 1 || ORDER.length + 1);
-const smokes = readSmokes().sort((a, b) => rank(a) - rank(b));
+const isSpawn = (s) => SPAWN_SMOKES.some((o) => o.id === s.id);
+const smokes = [...readSmokes().filter((s) => !isSpawn(s)).sort((a, b) => rank(a) - rank(b)), ...SPAWN_SMOKES];
 const readSpots = () => (existsSync(SPOTS) ? JSON.parse(readFileSync(SPOTS, "utf8")) : {});
-const missing = (spot = {}) => Object.keys(VIEWS).filter((v) => !spot[v]);
+// Spawn smokes come with a stand and aim view and borrow a landing view. A view you save yourself always wins.
+const viewsOf = (s, all) => ({ ...s.views, ...(s.land && all[s.land]?.land && { land: all[s.land].land }), ...all[s.id] });
+// Where a lineup comes from. Once you save your own aim for it, it is yours.
+const sourceOf = (s, all) => (s.source && !all[s.id]?.aim ? s.source : null);
+const missing = (s, all) => Object.keys(VIEWS).filter((v) => !viewsOf(s, all)[v]);
 
 // --- Finding Steam and CS2 ---
 function steamDir() {
@@ -36,6 +42,8 @@ function gameDir() {
 
 const cfgDir = () => join(gameDir(), "cfg", "cs2-learn");
 const writeCfg = (name, lines) => writeFileSync(join(cfgDir(), `${name}.cfg`), `${lines.join("\n")}\n`);
+
+const goTo = ([x, y, z, pitch, yaw, roll]) => [`setpos_exact ${x} ${y} ${z}`, `setang_exact ${pitch} ${yaw} ${roll}`];
 
 // --- install: put the config files in CS2 ---
 const MATCH = [
@@ -58,8 +66,8 @@ function install() {
   writeCfg("run", MATCH);
   for (const view of Object.keys(VIEWS)) writeCfg(`save-${view}`, [`echo CS2LEARN view ${view}`, "getpos_exact", `say Saved ${view}`]);
   smokes.forEach((s, i) => writeCfg(`spot-${s.id}`, [
-    `echo CS2LEARN smoke ${s.id}`, "give weapon_smokegrenade", "slot8",
-    `say ${i + 1} of ${smokes.length}: ${s.name} from ${s.from}${s.jump ? ", jump throw" : ", no jump"}`,
+    `echo CS2LEARN smoke ${s.id}`, "give weapon_smokegrenade", "slot8", ...(s.views ? goTo(s.views.aim) : []),
+    `say ${i + 1} of ${smokes.length}: ${s.name} from ${s.from}${s.jump ? `, ${s.run ? `${s.run} and ` : ""}jump throw` : ", no jump"}`,
     bind("F9", `spot-${smokes[(i + 1) % smokes.length].id}`),
   ]));
   console.log(`Config files are in ${cfgDir()}\nYour old key binds are saved in ${BACKUP}`);
@@ -95,8 +103,9 @@ function spots(file) {
   const all = parseLog(readFileSync(log, "utf8"), readSpots());
   writeFileSync(SPOTS, `${JSON.stringify(all, null, 1)}\n`);
   for (const s of smokes) {
-    const gone = missing(all[s.id]);
-    console.log(`${gone.length ? "  " : "ok"} ${s.id.padEnd(14)} ${gone.length ? `missing ${gone.map((v) => `${v} (${VIEWS[v]})`).join(", ")}` : ""}`);
+    const gone = missing(s, all);
+    const how = s.land ? `needs the landing view of ${s.land}` : `missing ${gone.map((v) => `${v} (${VIEWS[v]})`).join(", ")}`;
+    console.log(`${gone.length ? "  " : "ok"} ${s.id.padEnd(18)} ${(s.source ? (sourceOf(s, all)?.[0] ?? "own aim") : "").padEnd(9)} ${gone.length ? how : ""}`);
   }
 }
 
@@ -178,12 +187,11 @@ async function startCapture(file, encoder) {
   return capture;
 }
 
-const goTo = ([x, y, z, pitch, yaw, roll]) => [`setpos_exact ${x} ${y} ${z}`, `setang_exact ${pitch} ${yaw} ${roll}`];
 // How long each part is held, in seconds.
 const HOLD = { stand: 3, aim: 5, windup: 1.2, flight: 2.5, land: 9 };
 
-async function film(smoke, spot, driver, encoder) {
-  console.log(`\n${smoke.name} from ${smoke.from}`);
+async function film(smoke, spot, source, driver, encoder) {
+  console.log(`\n${smoke.name} from ${smoke.from}${source ? `\nLineup: ${source.join(", ")}` : ""}`);
   const raw = join(RAW, `${smoke.id}.mkv`), at = {};
   await driver.focus();
   await driver.exec(["ent_fire smokegrenade_projectile kill", "cl_draw_only_deathnotices 1", "give weapon_smokegrenade", "slot8", ...goTo(spot.stand)]);
@@ -198,7 +206,7 @@ async function film(smoke, spot, driver, encoder) {
     await driver.send("hold");
     at.hold = capture.now();
     await sleep(HOLD.windup * 1000);
-    await driver.send(smoke.jump ? "jumpthrow" : "throw");
+    await driver.send(smoke.jump ? `jumpthrow${smoke.run ? ` ${smoke.run}` : ""}` : "throw");
     await sleep(HOLD.flight * 1000);
     await driver.exec(goTo(spot.land));
     at.land = capture.now();
@@ -213,23 +221,25 @@ async function film(smoke, spot, driver, encoder) {
   const made = spawnSync(process.execPath, [join(project, "make-clip.mjs"), raw, smoke.id, from.toFixed(2), at.end.toFixed(2)], { stdio: "inherit" });
   if (made.status) stop("The clip could not be made.");
   const all = readSpots();
-  all[smoke.id].steps = steps;
+  (all[smoke.id] ||= {}).steps = steps;
   writeFileSync(SPOTS, `${JSON.stringify(all, null, 1)}\n`);
 }
 
+const hasClip = (id, all) => Boolean(all[id]?.steps) && existsSync(join(project, "public", "clips", `${id}.mp4`));
 const find = (ids) => ids.map((id) => smokes.find((s) => s.id === id) || stop(`There is no smoke called "${id}". Use one of: ${smokes.map((s) => s.id).join(", ")}`));
 
 async function record(ids) {
   const all = readSpots();
-  const list = ids[0] === "all" ? smokes : find(ids);
-  if (!list.length) stop("Use: node capture/pc.mjs record <smoke id> [more ids], or: record all");
-  for (const s of list) if (missing(all[s.id]).length) stop(`${s.id} has no saved ${missing(all[s.id]).join(" or ")} view yet. Save it in CS2, then run: node capture/pc.mjs spots`);
+  // "all" means every smoke that is ready and has no clip yet.
+  const list = ids[0] === "all" ? smokes.filter((s) => !missing(s, all).length && !hasClip(s.id, all)) : find(ids);
+  if (!list.length) stop(ids[0] === "all" ? "Nothing to film: every smoke that is ready has a clip. Name a smoke to film it again." : "Use: node capture/pc.mjs record <smoke id> [more ids], or: record all");
+  for (const s of list) if (missing(s, all).length) stop(`${s.id} has no saved ${missing(s, all).join(" or ")} view yet. Save it in CS2${s.land ? ` for ${s.land}` : ""}, then run: node capture/pc.mjs spots`);
   mkdirSync(RAW, { recursive: true });
   const driver = new Driver();
   try {
     await driver.focus();
     const encoder = pickEncoder();
-    for (const s of list) await film(s, all[s.id], driver, encoder);
+    for (const s of list) await film(s, viewsOf(s, all), sourceOf(s, all), driver, encoder);
     await driver.exec(["cl_draw_only_deathnotices 0"]);
   } finally {
     writeCfg("run", MATCH);
@@ -239,15 +249,31 @@ async function record(ids) {
 }
 
 // --- use: switch smokes in the app from YouTube to your own clip ---
-export function switchEntry(text, id, steps) {
+export function switchEntry(text, id, steps, source) {
   const begin = text.indexOf(`{ id: "${id}"`);
   if (begin < 0) stop(`${id} is not in smokes.js`);
   const next = text.indexOf("\n  { id:", begin), end = next < 0 ? text.length : next;
-  let entry = text.slice(begin, end).replace(/ youtube: "[^"]*",/, "").replace(/ preload: true,/, "");
+  let entry = text.slice(begin, end).replace(/ youtube: "[^"]*",/, "").replace(/ preload: true,/, "").replace(/ source: \[[^\]]*\],/, "");
   if (!/ wide: true,/.test(entry)) entry = entry.replace(/ steps: \{/, " wide: true, steps: {");
+  entry = entry.replace(/ wide: true,/, `${sourceField(source)} wide: true,`);
   for (const [name, [a, b]] of Object.entries(steps)) entry = entry.replace(new RegExp(`\\b${name}: \\[\\s*[\\d.]+,\\s*[\\d.]+`), `${name}: [${a}, ${b}`);
   const result = text.slice(0, begin) + entry + text.slice(end), s = readSmokes(result).find((o) => o.id === id);
   if (s.youtube || !s.wide || Object.entries(steps).some(([k, v]) => s.steps[k][0] !== v[0] || s.steps[k][1] !== v[1])) stop(`Could not change ${id} in smokes.js. Change it by hand.`);
+  return result;
+}
+
+// A spawn smoke is new to the app, so it gets its own entry at the end of the list.
+const sourceField = (source) => (source ? ` source: ${JSON.stringify(source)},` : "");
+export function addEntry(text, s, steps, source) {
+  const part = (name, words) => `${name}: [${steps[name].join(", ")}${words ? `, ${JSON.stringify(words)}` : ""}]`;
+  const { x, y } = readSmokes(text).find((o) => o.id === s.land), end = text.lastIndexOf("\n];");
+  const entry = `
+  { id: "${s.id}", area: "${s.area}", name: "${s.name}", from: "${s.from}", x: ${x}, y: ${y}, stand: { x: ${s.map.x}, y: ${s.map.y}, r: 8 }, jump: true,${s.run ? ` run: "${s.run}",` : ""}${sourceField(source)} wide: true, steps: {
+    ${part("stand", "This is where you spawn. Stay on the spot.")},
+    ${part("aim", "Put your crosshair exactly where it is in the clip.")},
+    ${part("throw")}, ${part("land")} } },`;
+  const result = text.slice(0, end) + entry + text.slice(end);
+  if (readSmokes(result).at(-1).id !== s.id) stop(`Could not add ${s.id} to smokes.js. Add it by hand.`);
   return result;
 }
 
@@ -256,8 +282,9 @@ function use(ids) {
   const all = readSpots();
   let text = readFileSync(SMOKES_JS, "utf8");
   for (const s of find(ids)) {
-    if (!all[s.id]?.steps || !existsSync(join(project, "public", "clips", `${s.id}.mp4`))) stop(`${s.id} has no clip yet. Run: node capture/pc.mjs record ${s.id}`);
-    text = switchEntry(text, s.id, all[s.id].steps);
+    if (!hasClip(s.id, all)) stop(`${s.id} has no clip yet. Run: node capture/pc.mjs record ${s.id}`);
+    const inApp = readSmokes(text).some((o) => o.id === s.id);
+    text = inApp ? switchEntry(text, s.id, all[s.id].steps, sourceOf(s, all)) : addEntry(text, s, all[s.id].steps, sourceOf(s, all));
   }
   writeFileSync(SMOKES_JS, text);
   console.log(`The app now plays your own clip for: ${ids.join(", ")}`);
@@ -275,7 +302,13 @@ async function check() {
   if (bad) process.exitCode = 1;
 }
 
-const commands = { check, install, start, spots: ([file]) => spots(file), record, use };
+// --- sources: the page each spawn smoke comes from, to compare with your clip ---
+function sources() {
+  const all = readSpots();
+  for (const s of SPAWN_SMOKES) console.log(`${s.id.padEnd(18)} ${sourceOf(s, all)?.join("  ") ?? "your own aim"}`);
+}
+
+const commands = { check, install, start, spots: ([file]) => spots(file), sources, record, use };
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [name, ...args] = process.argv.slice(2);
   try {

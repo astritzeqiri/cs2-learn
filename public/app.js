@@ -299,7 +299,14 @@ function renderSmoke() {
   $("clip-from").textContent = `from ${s.from}`;
   $("clip-from").hidden = same.length > 1;
   $("froms").hidden = same.length < 2;
+  $("source").hidden = !s.source;
+  if (s.source) {
+    $("source").href = s.source[1];
+    $("source").title = `Lineup from ${s.source[0]}`;
+    $("source").setAttribute("aria-label", $("source").title);
+  }
   $("froms").replaceChildren(...same.map((o) => choice(o.from, o === s, () => swap(o))));
+  $("froms").querySelector("[aria-pressed=true]").scrollIntoView({ block: "nearest", inline: "center" });
   // One button per name. Keep the same throwing spot when the other smoke has it too.
   const names = [...new Set(here.map((o) => o.name))];
   $("smokes").replaceChildren(...names.map((name) => choice(name, name === s.name, () => {
@@ -331,11 +338,13 @@ function renderStep() {
   for (const [k, v] of Object.entries({ x1: x, y1: y, x2: s.x, y2: s.y })) $("spot-line").setAttribute(k, v);
   $("keys").hidden = step !== "throw";
   $("key-jump").hidden = !s.jump;
+  $("key-run").hidden = !s.run;
+  $("key-run").querySelector("kbd").textContent = s.run || "";
   $("tell").textContent = {
-    throw: s.jump ? "Hold left click. Press Space, and let go of the click right as you jump." : "Stand still. Hold left click, then let go.",
+    throw: s.jump ? `Hold left click. Press ${s.run ? `${s.run} and Space together` : "Space"}, and let go of the click right as you jump.` : "Stand still. Hold left click, then let go.",
     land: `Smoke covers ${s.name}.`,
   }[step] || s.steps[step][2];
-  $("note").textContent = step === "throw" ? s.note || "" : "";
+  $("note").textContent = step === "throw" ? s.note || "" : step === "aim" && s.source ? `Lineup from ${s.source[0]}` : "";
 }
 
 // The open clip lives in the URL, so the phone's back button closes it.

@@ -47,11 +47,19 @@ try {
         }
         'hold' { Test-Front; [Win]::Click($true); $held = $true }
         'throw' { Test-Front; [Win]::Click($false); $held = $false }
-        'jumpthrow' {
+        # "jumpthrow W" also presses W, a moment before the jump. "jumpthrow S" does the same with S.
+        { $_ -match '^jumpthrow( [WS])?$' } {
           Test-Front
-          [Win]::Key(0x20, 0x39, $true); Start-Sleep -Milliseconds 30
-          [Win]::Click($false); $held = $false
-          Start-Sleep -Milliseconds 60; [Win]::Key(0x20, 0x39, $false)
+          $run = if ($_ -like '*W') { 0x57, 0x11 } elseif ($_ -like '*S') { 0x53, 0x1F } else { $null }
+          try {
+            if ($run) { [Win]::Key($run[0], $run[1], $true); Start-Sleep -Milliseconds 20 }
+            [Win]::Key(0x20, 0x39, $true); Start-Sleep -Milliseconds 30
+            [Win]::Click($false); $held = $false
+            Start-Sleep -Milliseconds 60
+          } finally {
+            [Win]::Key(0x20, 0x39, $false)
+            if ($run) { [Win]::Key($run[0], $run[1], $false) }
+          }
         }
         default { throw "Unknown command $line" }
       }
