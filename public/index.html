@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17302f">
+<title>Mirage smokes</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Mirage smokes</h1>
+  <svg id="map" viewBox="82 120 880 790" role="group" aria-label="Map of Mirage">
+    <image href="mirage.png" width="1024" height="1024"/>
+    <g class="places" aria-hidden="true">
+      <text x="901" y="378">T spawn</text><text x="318" y="728">CT spawn</text>
+      <text class="near" x="610" y="480">Mid</text><text class="near" x="557" y="788">A site</text>
+      <text class="near" x="236" y="296">B site</text><text class="far" x="258" y="456">Market</text>
+      <text x="530" y="231">B apps</text><text x="775" y="650">T ramp</text><text x="765" y="768">Palace</text>
+    </g>
+    <g id="marks"></g>
+  </svg>
+  <nav id="areas" aria-label="Area"></nav>
+  <ul id="list"></ul>
+</main>
+
+<dialog id="player" aria-labelledby="clip-name">
+  <header>
+    <div><h2 id="clip-name"></h2><p id="clip-from"></p></div>
+    <button id="close" aria-label="Close clip"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></button>
+  </header>
+  <nav id="froms" aria-label="Throw from" hidden></nav>
+  <div id="stage">
+    <video id="video" muted loop playsinline></video>
+    <div id="yt"></div>
+    <p id="status" role="status"></p>
+  </div>
+  <nav id="steps" aria-label="Steps"></nav>
+  <section id="how" aria-live="polite">
+    <svg id="spot" role="img" aria-label="Where to stand on the map">
+      <image href="mirage.png" width="1024" height="1024"/>
+      <line id="spot-line"/><circle id="spot-land" r="16"/><circle id="spot-ring"/>
+    </svg>
+    <div>
+      <p id="keys"><kbd>Left click</kbd><span id="key-jump"> + <kbd>Space</kbd></span></p>
+      <p id="tell"></p>
+      <p id="note"></p>
+    </div>
+  </section>
+  <a id="credit" target="_blank" rel="noopener" hidden>Watch on YouTube</a>
+  <footer>
+    <button id="pause">Pause</button>
+    <button id="slow" aria-pressed="false">Half speed</button>
+    <button id="next">Next smoke</button>
+  </footer>
+</dialog>
+<script src="smokes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

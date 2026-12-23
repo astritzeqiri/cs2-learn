@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"mirage-smokes","runtimeExecutable":"node","runtimeArgs":["server.mjs"],"port":4173}]}
