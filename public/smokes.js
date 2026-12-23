@@ -7,7 +7,7 @@
 // jump: true = jump throw, false = plain left click.
 // steps: [start second, end second, what to do]. Each step loops just that part of the video.
 // note: shown on the Throw step when something still needs checking in the game.
-// end: stop the full video early. labelBelow: puts the name under the marker.
+// end: where to stop a clip that has no steps. labelBelow: puts the name under the marker.
 // Two entries with the same name share one marker; the first one opens.
 const RAMP = { x: 803, y: 630, r: 14 }, BIN = { x: 928, y: 337, r: 14 }, APPS = { x: 614, y: 167, r: 12 };
 const ROOF = { x: 924, y: 545, r: 28 };
@@ -42,7 +42,7 @@ const SMOKES = [
     stand: [4.3, 6, "Stand in the corner of T spawn, behind the bin."],
     aim: [6.6, 8.6, "Aim at the carpet: the stepped right edge of its yellow part."],
     throw: [8.8, 10.6], land: [0, 2.3] } },
-  { id: "short", area: "Mid", name: "Short", from: "T spawn", x: 478, y: 380, stand: BIN, jump: false, youtube: "YPT8aVULUvQ", end: 22, steps: {
+  { id: "short", area: "Mid", name: "Short", from: "T spawn", x: 478, y: 380, stand: BIN, jump: false, youtube: "YPT8aVULUvQ", steps: {
     stand: [1.5, 3.6, "Stand in the corner of T spawn, by the bin."],
     aim: [5.6, 11, "Aim just right of the top of the right antenna."],
     throw: [11.2, 13.4], land: [14, 21.8] },
@@ -52,7 +52,7 @@ const SMOKES = [
     aim: [6.5, 9, "Aim at the top corner of the tower."],
     throw: [9.2, 11], land: [13.2, 16] },
     note: "Keys read from the clip, not stated in it." },
-  { id: "market-door", area: "B", name: "Market door", from: "B apps", x: 178, y: 412, labelBelow: true, stand: APPS, jump: true, youtube: "6k9wWJqHFCc", preload: true, end: 25, steps: {
+  { id: "market-door", area: "B", name: "Market door", from: "B apps", x: 178, y: 412, labelBelow: true, stand: APPS, jump: true, youtube: "6k9wWJqHFCc", preload: true, steps: {
     stand: [1, 4, "Stand in the corner just before B apartments."],
     aim: [6, 9.3, "Aim at the right side of the tower, level with its upper windows."],
     throw: [9.3, 12.5], land: [13.5, 24.5] } },

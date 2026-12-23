@@ -35,17 +35,24 @@ h1 { font-size: 1.125rem; margin: 0 4px 8px; }
 #list small { margin-left: auto; font-size: .9375rem; font-weight: 400; color: var(--soft); }
 #list svg { width: 18px; fill: var(--sun); flex: none; }
 
-dialog { width: 100%; height: 100dvh; max-width: none; max-height: none; border: 0; padding: env(safe-area-inset-top) 0 max(12px, env(safe-area-inset-bottom)); background: var(--ground); color: var(--ink); }
+/* The picture fills the top three rows. The title and the instructions sit on top of it. */
+dialog { width: 100%; height: 100dvh; max-width: none; max-height: none; border: 0; padding: 0 0 max(10px, env(safe-area-inset-bottom)); background: var(--ground); color: var(--ink); overflow: hidden; }
+dialog { display: grid; grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr); }
 /* Closed, it stays laid out but invisible: a clip loading in the background needs a real size, or YouTube picks its worst quality. */
-dialog { display: flex; flex-direction: column; }
 dialog:not([open]) { position: fixed; inset: 0; visibility: hidden; }
-dialog header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 10px 16px; }
-h2 { font-size: 1.375rem; }
-#clip-from { color: var(--soft); }
-#close { width: 52px; padding: 14px; }
-#close svg { display: block; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
-#stage { flex: 1; min-height: 0; display: grid; place-items: center; background: #0b1918; }
+#stage { grid-area: 1 / 1 / 4 / 2; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: #0b1918; }
 #stage > * { grid-area: 1 / 1; }
+/* The scaled video would otherwise cover the ring, the tap layer and the messages. */
+#stage { isolation: isolate; }
+#ring, #touch, #status { position: relative; z-index: 1; }
+dialog header { grid-area: 1 / 1; z-index: 1; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 10px 28px 16px; background: linear-gradient(rgb(11 25 24 / .88), rgb(11 25 24 / .6) 60%, transparent); pointer-events: none; }
+dialog header :is(a, button) { pointer-events: auto; }
+h2 { font-size: 1.5rem; line-height: 1.15; }
+#clip-from { color: var(--ink); }
+.icon { display: grid; place-items: center; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 10px; color: var(--ink); background: rgb(33 65 63 / .85); }
+.icon:hover { background: var(--press); }
+.icon svg { display: block; width: 26px; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.icon .solid { fill: currentColor; stroke-width: 1; }
 video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 #yt { --zoom: 1; --shape: calc(9 / 16); width: 100%; height: 100%; min-height: 0; overflow: hidden; container-type: size; display: grid; place-content: center; }
 /* Drawn 3x too big, then scaled down: YouTube's icons have a fixed size, so this shrinks them off the crosshair. */
@@ -54,42 +61,66 @@ video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 #yt > .idle { visibility: hidden; pointer-events: none; }
 #yt iframe { display: block; border: 0; width: calc(max(100cqw, 100cqh * var(--shape)) * var(--zoom) * 3); height: auto; aspect-ratio: var(--shape); transform: scale(calc(1 / 3)); }
 [hidden] { display: none !important; }
-#froms, #steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; padding: 0 12px 10px; }
-#steps { padding: 10px 12px 0; }
-#froms button, #steps button { min-height: 48px; padding: 0 4px; }
-#froms [aria-pressed=true], #steps [aria-pressed=true] { background: var(--sun); color: var(--ground); }
-#how { display: flex; align-items: center; gap: 14px; min-height: 136px; padding: 10px 16px 0; }
-#spot { flex: none; width: 114px; height: 114px; border-radius: 10px; background: #102524; }
+
+/* The crosshair is always in the middle of the picture. */
+#ring { width: 96px; pointer-events: none; visibility: hidden; fill: none; }
+#ring circle { stroke: rgb(11 25 24 / .75); stroke-width: 8; }
+#ring circle + circle { stroke: var(--sun); stroke-width: 4; }
+[data-step=aim] #ring { visibility: visible; animation: aim .45s cubic-bezier(.16, 1, .3, 1); }
+#stage:has(#status:not(:empty)) #ring { visibility: hidden; }
+@keyframes aim { from { transform: scale(1.9); } }
+@media (prefers-reduced-motion: reduce) { [data-step=aim] #ring { animation: none; } }
+
+#touch { width: 100%; height: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; cursor: pointer; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+.blocked #touch { pointer-events: none; }
+#touch svg { width: 30px; padding: 3px; border-radius: 8px; background: rgb(11 25 24 / .55); fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+[data-step=stand] #hint-back { visibility: hidden; }
+#status { max-width: 30ch; padding: 10px 16px; border-radius: 10px; background: rgb(11 25 24 / .8); text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+#status:empty { display: none; }
+
+#froms { grid-column: 1 / -1; display: flex; gap: 6px; }
+#froms button, #steps button, #smokes button { min-height: 48px; padding: 0 4px; }
+#froms button { min-height: 44px; padding: 0 14px; background: rgb(33 65 63 / .85); }
+#how { grid-area: 3 / 1; z-index: 1; display: flex; align-items: center; gap: 14px; padding: 48px 16px 14px; background: linear-gradient(transparent, rgb(11 25 24 / .72) 40px, rgb(11 25 24 / .92)); pointer-events: none; }
+#spot { flex: none; width: 96px; height: 96px; border-radius: 10px; background: #102524; }
 #spot-line { stroke: var(--sun); stroke-width: 2; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; }
 #spot-ring { fill: rgb(244 194 91 / .35); stroke: var(--sun); stroke-width: 3; vector-effect: non-scaling-stroke; }
 #spot-land { fill: var(--ink); }
-#tell { font-size: 1.125rem; font-weight: 600; text-wrap: pretty; }
+#tell { font-size: 1.25rem; line-height: 1.3; font-weight: 600; text-wrap: pretty; }
 #note { color: var(--soft); font-size: .9375rem; margin-top: 4px; }
-#keys { margin-bottom: 8px; font-weight: 700; }
-kbd { display: inline-block; font: inherit; padding: 5px 12px; border-radius: 8px; background: var(--ink); color: var(--ground); }
-#credit { color: var(--soft); padding: 12px 16px 0; text-underline-offset: 3px; }
-#status { position: relative; max-width: 30ch; padding: 16px; text-align: center; color: var(--soft); overflow-wrap: anywhere; }
-#status:empty { display: none; }
-dialog footer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 12px 12px 0; }
-dialog footer button { padding: 0 6px; }
-#slow[aria-pressed=true] { background: var(--sun); color: var(--ground); }
-button:disabled { opacity: .45; cursor: default; }
+#keys { margin-bottom: 10px; font-size: 1.25rem; font-weight: 700; }
+kbd { display: inline-block; font: inherit; padding: 6px 14px; border-radius: 8px; background: var(--ink); color: var(--ground); }
+#steps { grid-area: 4 / 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; padding: 10px 12px 0; }
+#froms [aria-pressed=true], #steps [aria-pressed=true] { background: var(--sun); color: var(--ground); }
+#smokes { grid-area: 5 / 1; display: flex; gap: 4px; padding: 6px 12px 0; overflow-x: auto; scrollbar-width: none; }
+#smokes button { flex: 1 0 auto; padding: 0 12px; background: none; color: var(--soft); }
+#smokes button:hover { background: var(--panel); }
+#smokes [aria-pressed=true] { color: var(--ink); text-decoration: underline 3px var(--sun); text-underline-offset: 7px; }
 
 @media (orientation: landscape) and (min-width: 640px) {
   main { max-width: 1100px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(260px, 1fr); grid-template-rows: auto auto 1fr; column-gap: 20px; }
   #map { grid-area: 1 / 1 / 4 / 2; max-height: calc(100dvh - 28px); }
   #areas { margin-top: 0; }
+  /* Sideways there is room next to the picture, so nothing has to cover it. */
+  dialog { padding-bottom: 0; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 100dvh) minmax(300px, 380px); justify-content: center; }
+  #stage { grid-area: 1 / 1 / 5 / 2; }
+  dialog header { grid-area: 1 / 2; padding: 10px 12px 0 16px; background: none; }
+  #how { grid-area: 2 / 2; align-self: center; padding: 8px 16px; background: none; }
+  #steps { grid-area: 3 / 2; }
+  #smokes { grid-area: 4 / 2; padding-bottom: 10px; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
-  dialog header { padding-block: 4px; }
-  dialog footer { padding-top: 6px; }
-  dialog button, #froms button, #steps button { min-height: 44px; }
-  dialog { display: grid; grid-template: auto auto auto 1fr auto auto / minmax(0, 1fr) minmax(300px, 380px); }
-  #stage { grid-area: 1 / 1 / 7 / 2; }
-  #froms { padding-bottom: 0; }
-  #how { min-height: 0; padding-top: 6px; }
-  #spot { width: 92px; height: 92px; }
-  #tell { font-size: 1rem; }
-  #credit { padding-top: 4px; }
-  dialog > :not(#stage) { grid-column: 2; }
+  dialog { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
+  h2 { font-size: 1.25rem; }
+  dialog header { padding-top: 6px; }
+  #how { padding-block: 4px 0; }
+  #froms button { min-height: 40px; }
+  #note { font-size: .875rem; margin-top: 2px; }
+  .icon { width: 44px; height: 44px; }
+  #steps { padding-top: 6px; }
+  #smokes { padding: 2px 12px 4px; }
+  #steps button, #smokes button { min-height: 44px; }
+  #spot { width: 84px; height: 84px; }
+  #tell { font-size: 1.0625rem; }
+  #keys { font-size: 1.0625rem; margin-bottom: 6px; }
 }

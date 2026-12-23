@@ -97,6 +97,7 @@ function stopYouTube() {
   const slot = yt;
   yt = null;
   $("credit").hidden = true;
+  $("stage").classList.remove("blocked");
   if (!slot) return;
   if (!slot.keep) return dropSlot(slot);
   slot.box.className = "idle";
@@ -105,7 +106,7 @@ function stopYouTube() {
 
 function getSlot(s) {
   if (kept.has(s.youtube)) return kept.get(s.youtube);
-  const slot = { id: s.youtube, keep: s.preload, ready: false, box: document.createElement("div") };
+  const slot = { id: s.youtube, keep: s.preload, ready: false, failed: false, blocked: false, box: document.createElement("div") };
   const target = document.createElement("div");
   slot.box.append(target);
   slot.box.className = "idle";
@@ -129,22 +130,44 @@ function getSlot(s) {
         if (e.data === YT.PlayerState.ENDED) playPart();
         if (e.data === YT.PlayerState.PLAYING) {
           $("status").textContent = "";
-          $("pause").textContent = "Pause";
+          block(slot, false);
           slot.player.unloadModule?.("captions"); // captions cover the spot you need to see
         }
-        if (e.data === YT.PlayerState.PAUSED) $("pause").textContent = "Play";
+        if (e.data === YT.PlayerState.PAUSED) setTimeout(resume, 150);
       },
+      onAutoplayBlocked: () => block(slot, true),
       onError: () => {
         if (yt !== slot) return dropSlot(slot);
         clearInterval(ytTimer);
         slot.box.className = "idle";
         slot.keep = false; // try again from scratch next time
-        $("status").textContent = "This video can't play here. Use the YouTube link below.";
-        controls(false);
+        slot.failed = true;
+        $("status").textContent = "This video can't play here. Open it with the YouTube button at the top.";
       },
     },
   });
   return slot;
+}
+
+// There is no play button, so a clip that stops must start again by itself. It stops when the phone
+// is locked, or when another clip loads: YouTube only runs one player at a time.
+function resume() {
+  if (yt?.ready && !document.hidden && yt.player.getPlayerState() === YT.PlayerState.PAUSED) yt.player.playVideo();
+  if (current && !current.youtube && video.paused) video.play().catch(() => {});
+}
+
+function preload() {
+  if (current) return; // it would stop the clip on screen
+  loadYouTube().then(() => { if (!current) SMOKES.filter((s) => s.preload).forEach(getSlot); }).catch(() => {});
+}
+
+// Some phones only start a video when you tap the video itself (iPhone Low Power Mode, for example).
+// Then the tap layer steps aside until the clip is playing.
+function block(slot, on) {
+  slot.blocked = on;
+  if (yt !== slot) return;
+  $("stage").classList.toggle("blocked", on);
+  if (on) $("status").textContent = "Tap here to play";
 }
 
 function holdWhenSharp(slot) {
@@ -160,7 +183,7 @@ function holdWhenSharp(slot) {
 
 function startSlot(slot) {
   let jumped = 0;
-  controls(true);
+  if (slot.blocked) block(slot, true);
   playPart();
   clearInterval(ytTimer);
   ytTimer = setInterval(() => {
@@ -188,23 +211,23 @@ async function playYouTube(s) {
 }
 
 // --- Steps: stand, aim, throw, lands. Each one loops its own part of the clip ---
-const STEPS = { stand: "Stand", aim: "Aim", throw: "Throw", land: "Lands", video: "Video" };
-let step = "stand", slow = false;
+// A clip without steps just plays from start to finish.
+const STEPS = { stand: "Stand", aim: "Aim", throw: "Throw", land: "Lands" };
+let step = "stand";
 
 // How far each step is zoomed in, around the crosshair. 1 just fills the frame.
 // Vertical videos are already close up, so they need less.
 const ZOOM = {
-  wide: { stand: 1, aim: 1.6, throw: 1.25, land: 1, video: 1 },
-  tall: { stand: 1, aim: 1.25, throw: 1, land: 1, video: 1 },
+  wide: { stand: 1, aim: 1.6, throw: 1.25, land: 1 },
+  tall: { stand: 1, aim: 1.25, throw: 1, land: 1 },
 };
 
 const part = () => current.steps?.[step] || [0, current.end];
-const fullSpeed = () => step === "land" || step === "video";
 // Stand and aim run at quarter speed so they look like a still picture. A real pause would put
 // YouTube's play button on the crosshair. Short throws run that slowly too, so the icon
 // YouTube shows on every repeat has time to fade.
 const speed = () => {
-  if (fullSpeed()) return slow ? 0.5 : 1;
+  if (!current.steps || step === "land") return 1;
   const [start, end] = part();
   return step !== "throw" || end - start < 3.5 ? 0.25 : 0.5;
 };
@@ -230,26 +253,53 @@ function choice(label, on, action) {
   return b;
 }
 
-function renderSteps() {
-  $("yt").style.setProperty("--zoom", ZOOM[current.wide ? "wide" : "tall"][step]);
-  $("yt").style.setProperty("--shape", current.wide ? 16 / 9 : 9 / 16);
-  const s = current, others = SMOKES.filter((o) => o.area === s.area && o.name === s.name);
-  $("froms").hidden = others.length < 2;
-  $("froms").replaceChildren(...others.map((o) => choice(`From ${o.from}`, o === s, () => {
-    if (o === current) return;
-    history.replaceState(null, "", `#${o.id}`);
-    sync();
+function setStep(id) {
+  step = id;
+  renderStep();
+  playPart();
+}
+
+// Tapping or swiping: forward from the last step starts again, back from the first does nothing.
+function move(by) {
+  if (!current?.steps) return;
+  const ids = Object.keys(STEPS), to = ids.indexOf(step) + by;
+  if (to >= 0) setStep(ids[to % ids.length]);
+}
+
+// Swap the open smoke without adding to the phone's back history.
+function swap(s) {
+  if (s === current) return;
+  history.replaceState(null, "", `#${s.id}`);
+  sync();
+}
+
+function renderSmoke() {
+  const s = current, here = SMOKES.filter((o) => o.area === s.area), same = here.filter((o) => o.name === s.name);
+  $("clip-name").textContent = s.name;
+  $("clip-from").textContent = `from ${s.from}`;
+  $("clip-from").hidden = same.length > 1;
+  $("froms").hidden = same.length < 2;
+  $("froms").replaceChildren(...same.map((o) => choice(o.from, o === s, () => swap(o))));
+  // One button per name. Keep the same throwing spot when the other smoke has it too.
+  const names = [...new Set(here.map((o) => o.name))];
+  $("smokes").replaceChildren(...names.map((name) => choice(name, name === s.name, () => {
+    if (name === current.name) return;
+    const all = here.filter((o) => o.name === name);
+    swap(all.find((o) => o.from === current.from) || all[0]);
   })));
-  $("clip-from").hidden = others.length > 1;
-  $("steps").hidden = $("how").hidden = !s.steps;
+  $("smokes").querySelector("[aria-pressed=true]").scrollIntoView({ block: "nearest", inline: "center" });
+  $("steps").hidden = $("how").hidden = $("touch").hidden = !s.steps;
   if (!s.steps) return;
-  $("steps").replaceChildren(...Object.entries(STEPS).map(([id, label]) => choice(label, id === step, () => {
-    step = id;
-    renderSteps();
-    controls(!$("pause").disabled);
-    $("steps").querySelector("[aria-pressed=true]").focus({ preventScroll: true });
-    playPart();
-  })));
+  $("steps").replaceChildren(...Object.entries(STEPS).map(([id, label]) => choice(label, false, () => setStep(id))));
+}
+
+function renderStep() {
+  const s = current;
+  $("yt").style.setProperty("--zoom", ZOOM[s.wide ? "wide" : "tall"][step]);
+  $("yt").style.setProperty("--shape", s.wide ? 16 / 9 : 9 / 16);
+  player.dataset.step = s.steps ? step : "";
+  if (!s.steps) return;
+  [...$("steps").children].forEach((b, i) => b.setAttribute("aria-pressed", Object.keys(STEPS)[i] === step));
   const { x, y, r } = s.stand;
   $("spot").toggleAttribute("hidden", step !== "stand" && step !== "land");
   $("spot").setAttribute("viewBox", step === "stand" ? `${x - 80} ${y - 80} 160 160` : (() => {
@@ -265,7 +315,6 @@ function renderSteps() {
   $("tell").textContent = {
     throw: s.jump ? "Hold left click. Press Space, and let go of the click right as you jump." : "Stand still. Hold left click, then let go.",
     land: `Smoke covers ${s.name}.`,
-    video: "The whole clip, start to finish.",
   }[step] || s.steps[step][2];
   $("note").textContent = step === "throw" ? s.note || "" : "";
 }
@@ -276,22 +325,23 @@ function close() { history.replaceState(null, "", location.pathname); sync(); }
 
 function sync() {
   current = SMOKES.find((s) => s.id === location.hash.slice(1)) || null;
-  stopYouTube();
+  // Two smokes can share one video (Stairs and Jungle). Then keep the player and only jump.
+  const sameVideo = Boolean(yt && !yt.failed && current?.youtube === yt.id);
+  if (!sameVideo) stopYouTube();
   if (!current) {
     video.pause();
     video.removeAttribute("src");
     video.load();
     if (player.open) player.close();
-    return;
+    return preload();
   }
-  $("clip-name").textContent = current.name;
-  $("clip-from").textContent = `from ${current.from}`;
-  $("status").textContent = "Loading clip…";
-  step = current.steps ? "stand" : "video";
-  renderSteps();
-  controls(false);
   if (!player.open) player.showModal();
+  step = "stand";
+  renderSmoke();
+  renderStep();
   video.hidden = Boolean(current.youtube);
+  if (sameVideo) return playPart();
+  $("status").textContent = "Loading clip…";
   if (current.youtube) {
     video.removeAttribute("src");
     video.load();
@@ -302,40 +352,39 @@ function sync() {
   playPart();
 }
 
-function controls(on) { $("pause").disabled = !on; $("slow").disabled = !on || !fullSpeed(); }
-function setSlow(on) {
-  slow = on;
-  if (yt?.ready) yt.player.setPlaybackRate(speed());
-  video.defaultPlaybackRate = video.playbackRate = speed();
-  $("slow").setAttribute("aria-pressed", on);
-}
-const toggle = () => {
-  if (yt) return yt.player.getPlayerState() === YT.PlayerState.PLAYING ? yt.player.pauseVideo() : yt.player.playVideo();
-  if (video.readyState) video.paused ? video.play() : video.pause();
-};
-
-video.onloadeddata = () => { $("status").textContent = ""; controls(true); };
+video.onloadeddata = () => { $("status").textContent = ""; };
 video.onerror = () => {
   if (current) $("status").textContent = `No clip yet. Save one as clips/${current.id}.mp4 and open this smoke again.`;
 };
-video.onplay = () => ($("pause").textContent = "Pause");
-video.onpause = () => ($("pause").textContent = "Play");
 video.ontimeupdate = () => {
   if (!current || current.youtube) return;
   const [start, end] = part();
   if (end && video.currentTime >= end) video.currentTime = start;
 };
-video.onclick = $("pause").onclick = toggle;
-$("slow").onclick = () => setSlow(!slow);
-$("next").onclick = () => {
-  const group = area === "All" ? SMOKES : SMOKES.filter((s) => s.area === current.area);
-  history.replaceState(null, "", `#${group[(group.indexOf(current) + 1) % group.length].id}`);
-  sync();
+
+// Tap the right side for the next step and the left side to go back, or swipe.
+let down = null;
+$("touch").onpointerdown = (e) => {
+  if (!e.isPrimary || e.button) return;
+  down = { x: e.clientX, y: e.clientY };
+  $("touch").setPointerCapture(e.pointerId);
+};
+$("touch").onpointercancel = () => { down = null; };
+$("touch").onpointerup = (e) => {
+  if (!down || !e.isPrimary) return;
+  const dx = e.clientX - down.x, dy = e.clientY - down.y, box = $("touch").getBoundingClientRect();
+  down = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return move(dx < 0 ? 1 : -1);
+  if (Math.hypot(dx, dy) < 12) move(e.clientX - box.left < box.width * 0.35 ? -1 : 1);
+};
+player.onkeydown = (e) => {
+  if (e.key === "ArrowRight") move(1);
+  if (e.key === "ArrowLeft") move(-1);
 };
 $("close").onclick = close;
 player.oncancel = (e) => { e.preventDefault(); close(); };
 addEventListener("hashchange", sync);
+document.addEventListener("visibilitychange", resume);
 
 render();
 sync();
-loadYouTube().then(() => SMOKES.filter((s) => s.preload).forEach(getSlot)).catch(() => {});
